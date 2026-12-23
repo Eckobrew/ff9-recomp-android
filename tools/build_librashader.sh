@@ -9,8 +9,10 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 TAG=librashader-capi-v0.12.1
 SRC="$ROOT/build/librashader-src"
-SDK=${ANDROID_SDK:-$LOCALAPPDATA/Android/Sdk}
-NDKBIN="$SDK/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin"
+SDK=${ANDROID_SDK:-/opt/android-sdk}
+NDK=$(ls -d "$SDK/ndk/"* | tail -n1)
+HOST_TAG=$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64
+NDKBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 export PATH="$HOME/.cargo/bin:$PATH"
 if [ ! -f "$SRC/Cargo.toml" ]; then
   mkdir -p "$ROOT/build"
@@ -25,10 +27,10 @@ if [ ! -f "$SRC/Cargo.toml" ]; then
   fi
 fi
 export CARGO_TARGET_DIR="$ROOT/build/librashader-target"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKBIN/aarch64-linux-android29-clang.cmd"
-export CC_aarch64_linux_android="$NDKBIN/aarch64-linux-android29-clang.cmd"
-export CXX_aarch64_linux_android="$NDKBIN/aarch64-linux-android29-clang++.cmd"
-export AR_aarch64_linux_android="$NDKBIN/llvm-ar.exe"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKBIN/aarch64-linux-android29-clang"
+export CC_aarch64_linux_android="$NDKBIN/aarch64-linux-android29-clang"
+export CXX_aarch64_linux_android="$NDKBIN/aarch64-linux-android29-clang++"
+export AR_aarch64_linux_android="$NDKBIN/llvm-ar"
 export CARGO_PROFILE_RELEASE_STRIP=symbols
 # The APK has no libc++_shared.so: link the C++ runtime (glslang, SPIRV-Cross) statically.
 export CXXSTDLIB_aarch64_linux_android=c++_static

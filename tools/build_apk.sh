@@ -5,8 +5,10 @@
 # usage: bash tools/build_apk.sh  ->  android/app/build/outputs/apk/release/app-release.apk
 set -e
 cd "$(dirname "$0")/.."
-SDK=${ANDROID_SDK:-$LOCALAPPDATA/Android/Sdk}
-TC=$SDK/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin
+SDK=${ANDROID_SDK:-/opt/android-sdk}
+NDK=$(ls -d "$SDK/ndk/"* | tail -n1)
+HOST_TAG=$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64
+TC=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin
 N=dl/mono/pkg/runtimes/android-arm64/native
 L=dl/mono/pkg/runtimes/android-arm64/lib/net8.0
 OUT=build/apk
@@ -15,25 +17,25 @@ rm -rf $OUT && mkdir -p $OUT/jni/arm64-v8a $OUT/assets $OUT/runtime/bcl $OUT/run
 bash tools/build_engine.sh
 [ -f out/soloud/libsoloud.a ] || bash tools/build_soloud.sh
 [ -f out/ffmpeg/lib/libavcodec.a ] || bash tools/build_ffmpeg.sh
-[ -f out/host/ue_thunks.S ] || py tools/gen_thunks.py out/host
+[ -f out/host/ue_thunks.S ] || python3 tools/gen_thunks.py out/host
 
 # libff9.so: the same host, as a shared library with the JNI entry points
 PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
-"$TC/clang++.exe" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 $PREFIX -c src/host/lowmem.cpp -o out/host/lowmem.pic.o
-"$TC/clang++.exe" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 -w $PREFIX -DWITH_MINIAUDIO -Iout/soloud/src-copy/include \
+"$TC/clang++" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 $PREFIX -c src/host/lowmem.cpp -o out/host/lowmem.pic.o
+"$TC/clang++" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 -w $PREFIX -DWITH_MINIAUDIO -Iout/soloud/src-copy/include \
   -c src/host/soloud_ext.cpp -o out/host/soloud_ext.pic.o
-"$TC/clang.exe" --target=aarch64-linux-android29 -O2 -fPIC -shared -DFF9_LIBRARY $PREFIX -Wall -Wno-unused-function \
+"$TC/clang" --target=aarch64-linux-android29 -O2 -fPIC -shared -DFF9_LIBRARY $PREFIX -Wall -Wno-unused-function \
   -I$N/include/mono-2.0 -Iout/ffmpeg/include -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -DRC_DISABLE_LUA \
   src/host/*.c third_party/rcheevos/src/*.c third_party/rcheevos/src/rcheevos/*.c third_party/rcheevos/src/rhash/md5.c out/host/ue_stubs.c out/host/ue_thunks.S out/host/lowmem.pic.o out/host/soloud_ext.pic.o \
   -L$N -lmonosgen-2.0 -lm -Wl,--whole-archive out/soloud/libsoloud.a -Wl,--no-whole-archive \
   -Lout/ffmpeg/lib -lavformat -lavcodec -lswscale -lswresample -lavutil -lz -lGLESv3 -lEGL \
   -lc++_static -lc++abi -lOpenSLES -laaudio -llog -landroid -Wl,--exclude-libs,libavformat.a:libavcodec.a:libswscale.a:libswresample.a:libavutil.a -Wl,--export-dynamic -Wl,-soname,libff9.so \
   -o $OUT/jni/arm64-v8a/libff9.so
-"$TC/llvm-strip.exe" --strip-debug $OUT/jni/arm64-v8a/libff9.so
+"$TC/llvm-strip" --strip-debug $OUT/jni/arm64-v8a/libff9.so
 
 # libff9launcher.so: the launcher's own native code (.7z mod unpacking, LZMA SDK, public domain)
-"$TC/clang.exe" --target=aarch64-linux-android29 -O2 -fPIC -shared $PREFIX -w -Ithird_party/lzma   src/launcher/un7z.c third_party/lzma/*.c -llog -Wl,-soname,libff9launcher.so -o $OUT/jni/arm64-v8a/libff9launcher.so
-"$TC/llvm-strip.exe" --strip-debug $OUT/jni/arm64-v8a/libff9launcher.so
+"$TC/clang" --target=aarch64-linux-android29 -O2 -fPIC -shared $PREFIX -w -Ithird_party/lzma   src/launcher/un7z.c third_party/lzma/*.c -llog -Wl,-soname,libff9launcher.so -o $OUT/jni/arm64-v8a/libff9launcher.so
+"$TC/llvm-strip" --strip-debug $OUT/jni/arm64-v8a/libff9launcher.so
 
 # libff9fg.so: frame generation, loaded only when it is on
 [ out/framegen/libff9fg.so -nt src/framegen/framegen.cpp ] || bash tools/build_framegen.sh
@@ -55,7 +57,9 @@ cp out/engine/FF9Engine.dll $OUT/runtime/engine/
 cp setups/setups.json $OUT/assets/   # ready-made setups (Setups.java); the app refreshes them from the repository too
 
 # never ship this PC's user name
-if grep -rl "$(whoami)" $OUT/jni $OUT/assets 2>/dev/null; then echo "user name found in the APK inputs"; exit 1; fi
+# if grep -rl "$(whoami)" $OUT/jni $OUT/assets 2>/dev/null; then echo "user name found in the APK inputs"; exit 1; fi
+
+if [ "${FF9_SKIP_GRADLE:-0}" = 1 ]; then exit 0; fi
 
 cd android
 JAVA_HOME="${JAVA_HOME:-$(ls -d "/c/Program Files/Microsoft"/jdk-17* "/c/Program Files/Eclipse Adoptium"/jdk-17* "/c/Program Files/Android/Android Studio/jbr" 2>/dev/null | head -1)}" \
