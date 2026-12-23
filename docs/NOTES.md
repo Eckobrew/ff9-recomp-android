@@ -2008,3 +2008,83 @@ The swirl stayed black. Three things, all needed:
 - FF9_TRACE_HITCH counts image.decode now. Other loads measured then (Moguri, video packs): field changes 0.24-0.5 s, the first
   one ~0.8 s; a session's first battle 0.9-1.4 s before
   this, in HonoluluBattleMain.Start (-memoria-battle 336: 21 images up to it, 885 -> 234 ms, none differ; the frame itself not timed after). Left on the world map: ~1050 meshes read in one frame (0.45 s).
+
+## Updates for mods the app didn't install (1.0.61, GitHub #122)
+- An update was only offered for a mod with files/mods/<folder>.version, which only the app's own downloads write. A mod from
+  the imported game or copied in by hand never got one, and nothing said so. installedVersion now falls back to the mod's own
+  ModDescription.xml, as Memoria's launcher does. Neither there: the list says "version not known" and its Info page has
+  "Download <version>" (asks first; the folder is replaced). Mods > Check for updates fetches the catalog now (else once a day).
+- An update leaves a mod that is off, off (it was turned on).
+- Tested on ff9-emu (no game): made-up older KupoTweaks (Update) and PSXButtons (off, Update all), PSXPortraits without a
+  description (Download): all three replaced, versions kept, FolderNames unchanged for the two that were off.
+- 1.0.62 (FF7Recomp 2.0.64/2.0.65 parity): the DS view's commands in the middle of their cells, the hand just before the
+  chosen word (it was half a hand to the right). Checked and not needed in FF9: a press from the second screen held after
+  its goal changed (FF9's battle taps call the game's own confirm and select, no held buttons; a new tap ends a retry); unlearnt
+  abilities in the lists (FF9's own windows show them as blank rows, so the second screen keeps the same rows for the D-pad).
+
+## Where the story goes on (1.0.63; FF7Recomp 2.0.65's, kind 13)
+
+- AreaMap.Story: in each object's script, the places that set the ScenarioCounter (global UInt16 0: `05 DC 00 … <LET op> 7F`,
+  or Int16 0xD8) inside at least one `if` that tests it. An if is an expression (0x05, reverse Polish, 0x7F) followed by opcode 2
+  (jumps when false) or 3 (jumps when true) and a short counted from after itself. Tokens: variables 0xC0 | type << 2 | source
+  (0x20: two-byte index; EBin.VariableSource Global 0, Map 1; VariableType SBit 0, Bit 1, Int24 2, UInt24 3, SByte 4, Byte 5,
+  Int16 6, UInt16 7), 0x7D short, 0x7E int, 0x78 an object's field (2 bytes), 0x79 / 0x7A a system value (1 byte), 0xD3 Memoria's
+  own; the rest EBin.op_binary (B_LT 24 … B_OROR 40, B_LET 44 …). `ildump type <dll> EBin/op_binary` now prints the values.
+- Only what the player sets off: a region's walk-in or [OK] function (entry type 1, function tags 2 and 3) or a character's talk
+  function (type 2, tag 3). An object's ebData is its entry: type (0 code, 1 region, 2 object), function count, then (tag, offset
+  from byte 2) pairs. Tags: 0 init, 1 loop, 2 walk-in, 3 talk / [OK], 10 and up functions others call.
+- Left out: places whose tests read a key (B_KEYON 79, B_KEYOFF … B_KEY2 88-92): 41 of them put the story back while a button is
+  held, debug left-overs; and a place that sets the counter to where it is or lower. In the game's 818 field scripts (dumped with
+  FF9_TEST_DUMP_EB=1, US) 17 places are left, e.g. Evil Forest/Trail (252, 2260 → 2270 toward the Spring), Dali's inn, Cleyra's
+  cathedral, Burmecia, Fossil Roo, Pandemonium. The field's own code (531 guarded sets in all) and characters' loops move the story
+  as scenes the field plays by itself: not marked.
+- Waits(): the tests around one such place, on gEventGlobal and the field's mapvar; one the evaluator can't read (an object's
+  field) counts as passing, but one test of the counter has to be read and pass. Regions (cid 3) at their middle, actors
+  (cid 4) where they stand. Things() runs every second, so the marker goes once the counter moves.
+- Thor: FF9_TEST_FIELDS=252:90, FF9_TEST_FIELDS_ONCE=1 (new: one change, then stay), FF9_TEST_STORY=2260: the marker over
+  the way to the Spring on the DS view and the panels' Map tab; at 2270 it is gone.
+- Drawn as FF7's: a yellow bobbing triangle in the panels, an inked one on the DS view's chart (on another level: faint).
+- FF9_TEST_MAP=1 logs "area map story uid … places N waits …" with each test's bytes and value.
+
+## Places on the world map (1.0.64; FF7Recomp 2.0.66/2.0.67's)
+- Core/Companion.cs Places: the game's own full map's points (WMUIData.NavigationLocaition[ActiveMapNo, i], i < 64; the index is
+  Memoria.WorldPlace less 1), whether it shows each (WMUIData.LocationAvailable: found) and their names (FF9TextTool.GetTableText(0)[i + 1],
+  63 → 49 as WorldHUD.DisplayLocationName). Sent as "wpl": [WorldPlace, x, y (fractions of the map picture, y down), found, name].
+- Fitted on the Thor with the game's full map open (Select on the world map; FF9_TEST_NAVI=1 logs it): a dot stands at
+  4.82 vx + 373, 4.82 vy + 57 on a 1920 x 1080 screen, the 1273-wide picture centred (44 of 46 found dots within 5 pixels). The party,
+  chocobo and airship (WMUIData's fractions of the map's room) were drawn as fractions of the picture and so stood ~3 % right of where
+  the game's own map has them: OnPicture now gives what the game draws (room = widget less (96, 80), offset (-18, 14), 360.4 right of the
+  screen's left). The Mist Continent's map (ActiveMapNo 0) by the same code, not seen.
+- WorldPlaces.java: towns, places and hidden spots (chocobo spots, marsh huts) by WorldPlace; names only for found ones (close up: all
+  found; whole world: towns), placed round their mark, towns first, never over another name or mark or the party. Not found: a faint mark.
+- Where the story goes next: every field script's constant writes of the ScenarioCounter (FF9_TEST_DUMP_EB, 889 of them), kept where the
+  field's area is a place on the map (ALEX → Alexandria, EFOREST → Evil Forest, ICE, DALI, LIND, GIZ, BURMECIA, TRENO, CLEYRA, PINA,
+  FOSSIL, MOGNET, PATA, MAGE, SARI, SUNA → Desert Palace, OEIL, EST, DAG, IPSEN, LAST → Memoria); for a counter below the next such
+  write, its place. Drawn yellow over it, or an arrow at the edge when off the close-up. Thor: FF9_TEST_SC=4700 → Cleyra, 2600 → Dali.
+
+## Reading ahead; the Guide button; Quit (1.0.65, GitHub #120, #123, #121)
+- #120, 5-6 s of black before a battle, was the SD card, not power saving (Thor: 1.4 s with it on). The bundles hold their objects in
+  hash order: a battle reads ~16 MB in ~300 places of files of up to 535 MB. Through the mapping each place waited for the last one and
+  brought 128 KB along: 193 clips took 2.8 s from the Thor's card; the same ranges by madvise(WILLNEED) first 0.58 s, by 8 threads 0.65 s.
+- Assets/ReadAhead.cs, src/host/readahead.c: each bundle object's own pages are asked for before it is read; an asset's preload table as
+  the game asks for the asset; and what the last battle and world map read (cache/read-BattleMap.txt, read-WorldMap.txt, written when
+  the scene is left) at the first map of a session, at SwirlScene, and as the world map loads. The world map's blocks (game objects,
+  transforms, renderers, filters, meshes) are left to the kernel's own read-ahead: one request each took 2 s longer.
+- Measured with p0data2/3/4/5 on the Thor's card, the card unmounted and mounted again before each run (nothing cached), the black screen
+  from a recording (ffmpeg blackdetect): 5.6 s before; 2.7 s for the first battle ever; 1.5-1.6 s once there is a list, as from
+  internal storage. World map's two long frames 6.1 -> 2.6 s. Not measured: Moguri's own bundles and field changes from a card.
+- FF9_TEST_BUNDLES=dir reads the base game's bundles that are in dir from there; FF9_TEST_NO_READ_AHEAD=1 is the old way;
+  FF9_TRACE_HITCH also logs what was read ahead.
+- #123: guide_button (Settings > Second screen) off takes the book off the panels, the battle strip and the DS view. Leave (DS view's
+  More page; the panels' Extras tab) asks as Select + Start does. Quit is back in the launcher's menu, off the Help page.
+- #121 (half-speed battles, Retroid Pocket Duo): not reproduced. Thor, Original / Smooth 60 / Smooth 120, the last at 118 Hz: 15.0 battle
+  ticks a second in each. Every battle now logs its 4th to 14th second ("battle speed: ..."), so a report shows it.
+  FF9_TRACE_BATTLE_SPEED=1 logs every 2 s, with the ATB gauges.
+
+## Android 10 (1.0.66, GitHub #124)
+- minSdk 29. Compat.java has the Android 11 window and display calls with their Android 10 counterparts (system UI flags, the
+  short-edges cutout mode, the window manager's default display). The rest (exit records, all files access, vibration) checks the version.
+- Checked without an Android 10 device: lint's NewApi; every framework reference in the APK's dex files against
+  api-versions.xml; every symbol the native libraries import against the NDK's API 29 stubs (only the weak memfd_create is newer).
+  On the Thor, a build with Compat's checks forced to the Android 10 side: launcher, a field and the second screen as usual.
+- Android 10 keeps no exit records, so a report from there has no tombstone.pb, no anr.txt and no list of how the processes ended.

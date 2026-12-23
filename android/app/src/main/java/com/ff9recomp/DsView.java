@@ -186,6 +186,7 @@ final class DsView {
         put(m, mx, y + (hot(CompanionView.H_DS, to) ? 5 : 0), mw, mh);
         inked(PanelText.t(to == HOME ? "Back" : "More"), mx + mw / 2, y + mh + 30, 34, CREAM, INK, Paint.Align.CENTER);
         hit(mx - 14, 0, W - mx + 14, y + mh + 44, CompanionView.H_DS, to);
+        if (!v.guideOn) return;       // Settings > Second screen > Guide button
         float bw = 142, bh = b == null ? 106 : bw * b.getHeight() / b.getWidth(), bx = mx - bw - 22;
         put(b, bx, y + mh - bh - 2 + (hot(CompanionView.H_BOOK, 0) ? 5 : 0), bw, bh);
         inked(PanelText.t("Guide"), bx + bw / 2, y + mh + 30, 34, CREAM, INK, Paint.Align.CENTER);
@@ -522,7 +523,7 @@ final class DsView {
         List<String> out = new ArrayList<>();
         if (b.length == 0) return out;
         String label = PanelText.t("Don't miss:") + " ", second = b.length == 1 ? null : b.length == 2 ? b[1] : PanelText.andMore(b.length - 1);
-        float max = 925 - (86 + 54);
+        float max = (v.guideOn ? 925 : 1070) - (86 + 54);
         float size = Math.max(30, Math.min(fit(label + b[0], max, 34), second == null ? 34 : fit(second, max, 34)));
         missSize = size;
         float first = max - wide(label, size);
@@ -562,6 +563,18 @@ final class DsView {
         String ui = s.optString("ui");
         if (ui.isEmpty() || "FieldHUD".equals(ui) || "WorldHUD".equals(ui)) party(-1);   // the game's menu has the party above: not twice
         v.postInvalidateDelayed(33);
+    }
+
+    /** Where the story goes on: a yellow marker over the place, bobbing, inked like the chart's other marks (as FF7Recomp's). */
+    private void waits(float x, float y) {
+        float up = 8 + 6 * (float) Math.sin(SystemClock.uptimeMillis() / 1200.0 * 2 * Math.PI);
+        for (int pass = 0; pass < 2; pass++) {
+            float w = pass == 0 ? 25 : 19, t = y - up - (pass == 0 ? 44 : 39), b = y - up - (pass == 0 ? 0 : 7);
+            shape.reset();
+            shape.moveTo(x - w, t); shape.lineTo(x + w, t); shape.lineTo(x, b); shape.close();
+            plain(pass == 0 ? INK : 0xFFFFE04A);
+            c.drawPath(shape, fill);
+        }
     }
 
     private void chest(float x, float y, boolean open) {
@@ -615,7 +628,7 @@ final class DsView {
         for (int i = 0; sh != null && i < sh.length(); i++) {
             JSONArray e = sh.optJSONArray(i);
             int kind = e == null ? 0 : e.optInt(0);
-            if (kind < 5 || kind > 8) continue;       // 9 (what else has a ! or ?) stays with the panels: too many small marks
+            if (kind < 5 || kind > 8 && kind != 13) continue;       // 9 (what else has a ! or ?) stays with the panels: too many small marks
             float x = p.x0 + e.optInt(2) * p.sc, y = p.z0 - e.optInt(3) * p.sc;
             boolean away = i < v.shapeGroup.length && v.way(v.shapeGroup[i]) != 0;       // on another level: faint
             if (away) c.saveLayerAlpha(null, 100);
@@ -623,7 +636,8 @@ final class DsView {
                 moogles.add(new float[] { e.optInt(2), e.optInt(3) });
                 Bitmap b = art("Icon_help_mog_dialog");
                 if (b != null) tall(b, x - 30f * b.getWidth() / b.getHeight(), y - 38, 60);
-            } else if (kind == 6) chest(x, y, e.optInt(4) == 1);
+            } else if (kind == 13) waits(x, y);
+            else if (kind == 6) chest(x, y, e.optInt(4) == 1);
             else diamond(x, y, kind == 8 ? 13 : 16, kind == 8 ? 0xFFF4CE60 : 0xFFFFF4C4);
             if (away) c.restore();
         }
@@ -714,6 +728,7 @@ final class DsView {
         float mw = 1273 * zoom, mh = 1080 * zoom;
         float x = mw > W ? Math.min(0, Math.max(W - mw, W / 2f - atX * zoom)) : (W - mw) / 2, y = mh > H ? Math.min(0, Math.max(H - mh, H / 2f - atY * zoom)) : (H - mh) / 2;
         put(map, x, y, mw, mh);
+        places(x, y, close);
         if (live) {
             float px = x + atX * zoom, py = y + atY * zoom;
             vehicle("chx", "chy", "Chocobo", 0xFFF6D630, x, y, px, py);
@@ -725,6 +740,64 @@ final class DsView {
         if (live) {
             button(18, H - 122, 420, 104, PanelText.t(close ? "Whole world" : "Close up"), "Icon_virtual_map", false, false, CompanionView.H_DS, ZOOM);
             v.postInvalidateDelayed(moving ? 16 : 50);
+        }
+    }
+
+    /** The towns and other places (WorldPlaces): a mark each, the names of those the game has shown where they fit, and the place the story leads to. */
+    private void places(float x, float y, boolean close) {
+        java.util.List<WorldPlaces.Place> ps = WorldPlaces.of(s), seen = new java.util.ArrayList<>();
+        if (ps.isEmpty()) return;
+        float r = close ? 13 : 9, size = close ? 32 : 26;
+        for (WorldPlaces.Place p : ps) {
+            p.sx = x + p.fx * 1273 * zoom; p.sy = y + p.fy * 1080 * zoom;
+            if (p.sx > -40 && p.sx < W + 40 && p.sy > -40 && p.sy < H + 40) seen.add(p);
+        }
+        for (WorldPlaces.Place p : seen) {
+            float q = p.kind == WorldPlaces.TOWN ? r : p.kind == WorldPlaces.PLACE ? r * 0.85f : r * 0.65f;
+            if (!p.found) c.saveLayerAlpha(null, 150);
+            plain(INK);
+            if (p.kind == WorldPlaces.TOWN) { c.drawRect(p.sx - q - 3, p.sy - q - 3, p.sx + q + 3, p.sy + q + 3, fill); plain(p.found ? 0xFFC8341E : 0xFFE8C08A); c.drawRect(p.sx - q, p.sy - q, p.sx + q, p.sy + q, fill); }
+            else if (p.kind == WorldPlaces.PLACE) diamond(p.sx, p.sy, q, p.found ? 0xFFF4E4B8 : 0xFFE8C08A);
+            else { c.drawCircle(p.sx, p.sy, q + 3, fill); plain(p.found ? 0xFF5A8A3A : 0xFFE8C08A); c.drawCircle(p.sx, p.sy, q, fill); }
+            if (!p.found) c.restore();
+        }
+        float[] widths = new float[seen.size()];
+        for (int i = 0; i < seen.size(); i++) {
+            WorldPlaces.Place p = seen.get(i);
+            widths[i] = p.found && !p.name.isEmpty() && (close || p.kind == WorldPlaces.TOWN) ? wide(p.name, size) : 0;   // the whole world: towns alone
+        }
+        java.util.List<RectF> busy = new java.util.ArrayList<>();
+        busy.add(new RectF(30, 30, 930, missables() != null ? 210 : 140)); busy.add(new RectF(930, 0, W, 230)); busy.add(new RectF(0, H - 140, 470, H));
+        if (s.has("wx")) {      // the party's dagger, and the chocobo and airship with their names
+            float px = x + atX * zoom, py = y + atY * zoom;
+            busy.add(new RectF(px - 60, py - 50, px + 60, py + 50));
+            for (String[] k : new String[][] { { "chx", "chy" }, { "asx", "asy" } }) if (s.has(k[0])) {
+                float a = x + (float) s.optDouble(k[0]) * 1273 * zoom, b2 = y + (1 - (float) s.optDouble(k[1])) * 1080 * zoom;
+                if (Math.hypot(a - px, b2 - py) < 46) { a = px + 46; b2 = py + 36; }
+                busy.add(new RectF(a - 20, b2 - 30, a + 40 + wide(k[0].startsWith("c") ? "Chocobo" : PanelText.t("Airship"), 34), b2 + 20));
+            }
+        }
+        float[][] at = WorldPlaces.names(seen, widths, size, r + 3, new RectF(12, 12, W - 12, H - 12), busy);
+        for (int i = 0; i < seen.size(); i++) if (at[i] != null)
+            inked(seen.get(i).name, at[i][0], at[i][1], size, INK, HALO, at[i][2] == 0 ? Paint.Align.LEFT : at[i][2] == 1 ? Paint.Align.RIGHT : Paint.Align.CENTER);
+        // where the story goes next: a yellow marker over it, or an arrow at the edge pointing there
+        int next = WorldPlaces.next(s.optInt("sc"));
+        for (WorldPlaces.Place p : ps) {
+            if (p.index != next) continue;
+            float bob = (float) Math.sin(SystemClock.uptimeMillis() / 220.0) * 5;
+            float m = 60, ex = Math.max(m, Math.min(W - m, p.sx)), ey = Math.max(m + 150, Math.min(H - m - 120, p.sy));
+            if (ex == p.sx && ey == p.sy) {
+                shape.reset(); shape.moveTo(p.sx, p.sy - r - 8 + bob); shape.lineTo(p.sx - 16, p.sy - r - 34 + bob); shape.lineTo(p.sx + 16, p.sy - r - 34 + bob); shape.close();
+            } else {      // off this view: an arrow at its edge
+                double a = Math.atan2(p.sy - ey, p.sx - ex);
+                float tx = ex + (float) Math.cos(a) * (22 + bob), ty = ey + (float) Math.sin(a) * (22 + bob);
+                shape.reset(); shape.moveTo(tx, ty);
+                shape.lineTo(tx - (float) Math.cos(a - 0.5) * 36, ty - (float) Math.sin(a - 0.5) * 36);
+                shape.lineTo(tx - (float) Math.cos(a + 0.5) * 36, ty - (float) Math.sin(a + 0.5) * 36); shape.close();
+            }
+            plain(0xFFFFE85A); c.drawPath(shape, fill);
+            line.setStrokeWidth(4); line.setColor(INK); c.drawPath(shape, line);
+            v.postInvalidateDelayed(40);
         }
     }
 
@@ -853,8 +926,11 @@ final class DsView {
             if (here) { lit(x + 4, y + 4, cw - 5, ch - 5); v.navAt(px(x, y, cw, ch)); hx = x + 88; hy = y + ch / 2; }
             touched(code, x, y, cw, ch);
             String t = CompanionView.clean(o.optString("n"));
-            float size = fit(t, cw - 130, 64);
-            centre(cut(t, cw - 110, size), x + cw / 2 + 14, y + ch / 2 + size * .35f, size, !can ? OFF : o.optInt("tr") == 1 ? pulse() : CREAM);
+            float size = fit(t, cw - 150, 64);
+            t = cut(t, cw - 150, size);
+            float tw = wide(t, size), mid = Math.max(x + cw / 2, x + 136 + tw / 2);                // in the middle of its cell, unless the hand needs the room
+            centre(t, mid, y + ch / 2 + size * .35f, size, !can ? OFF : o.optInt("tr") == 1 ? pulse() : CREAM);
+            if (here) hx = mid - tw / 2 - 6;                                                       // the hand just before the word
             if (can) hit(x, y, cw, ch, CompanionView.H_BM, code);
         }
         if (hx > 0) hand(hx, hy, 70);
@@ -1208,15 +1284,18 @@ final class DsView {
         c.drawRect(324, 74, 1172, 212, fill);
         nine(art("Gray_dialog_frame_chat"), 310, 60, 880, 170, 30 / 81f, 74);
         String a = PanelText.t("What are you looking for, kupo?"), b = PanelText.t("Touch the book for the guide.");
-        left(a, 362, 134, fit(a, 780, 42), CREAM);
-        left(b, 362, 192, fit(b, 780, 34), GREY);
+        left(a, 362, v.guideOn ? 134 : 160, fit(a, 780, 42), CREAM);
+        if (v.guideOn) left(b, 362, 192, fit(b, 780, 34), GREY);
         String[] names = { "Items", "Key items", "Abilities", "World map", "Can be missed", "Records" },
                 icons = { "Icon_item22_06", "Icon_item35_03", "Icon_skill_stone_on", "Icon_icon_world_map", "Icon_icon_new_exclamation", "Icon_icon_time" };
         int[] pages = { ITEMS, KEYS, ABIL, WORLD, MISS, RECORDS };
         for (int i = 0; i < names.length; i++)
             button(48 + (i % 2) * 580, 320 + (i / 2) * 104, 564, 96, PanelText.t(names[i]), icons[i], false, false, CompanionView.H_DS, pages[i]);
-        button(48, 632, 564, 96, PanelText.t("Menu"), "Icon_icon_equip_1", false, false, CompanionView.H_CMD, CompanionView.CMD_MENU);
-        button(628, 632, 564, 96, PanelText.t("Guide"), "General_mbook_01", false, false, CompanionView.H_BOOK, 0);
+        // Menu, Guide, Leave: three to the row, two without the guide
+        float cw = v.guideOn ? 372 : 564, step = v.guideOn ? 387 : 580, cx = 48;
+        button(cx, 632, cw, 96, PanelText.t("Menu"), "Icon_icon_equip_1", false, false, CompanionView.H_CMD, CompanionView.CMD_MENU);
+        if (v.guideOn) button(cx += step, 632, cw, 96, PanelText.t("Guide"), "General_mbook_01", false, false, CompanionView.H_BOOK, 0);
+        button(cx + step, 632, cw, 96, PanelText.t("Leave"), null, false, false, CompanionView.H_CMD, CompanionView.CMD_LEAVE);
         rule(752);
         String[] tools = { "Save state", "Load state", "Speed", "No battles", "Battle assist", "9999 damage" };
         int[] cmds = { CompanionView.CMD_SAVE, CompanionView.CMD_LOAD, CompanionView.CMD_SPEED, CompanionView.CMD_BATTLES, CompanionView.CMD_BPLUS, CompanionView.CMD_DMG };

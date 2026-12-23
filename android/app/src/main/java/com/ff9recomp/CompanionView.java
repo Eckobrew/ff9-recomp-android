@@ -58,7 +58,7 @@ public class CompanionView extends View {
             { 0xFF2A2A40, 0xFFC8C8E0, 0xFF6A6A90 }, { 0xFF2A3A20, 0xFFC8E0A8, 0xFF7A9A5A } };
 
     // the deck's commands (Core/Companion.cs; Save and Load go through the app's save states)
-    static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100;
+    static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100, CMD_LEAVE = 101;
 
     private static final int TAB_AUTO = 0, TAB_ABIL = 1, TAB_MAP = 2, TAB_ITEMS = 3, TAB_KEYS = 4, TAB_EXTRA = 5;
     private static final String[] TAB_NAMES = { "Auto", "Abilities", "Map", "Items", "Key items", "Extras" };
@@ -180,6 +180,7 @@ public class CompanionView extends View {
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
         worldClose = prefs.getBoolean("world_close", true);
+        guideOn = prefs.getBoolean("guide_button", true);   // GitHub #123
         missOn = prefs.getBoolean("missables", true);   // Settings > Screens
         // Settings > Screens > Battle menu: 0 second screen only (the game's windows hidden while this
         // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
@@ -189,6 +190,7 @@ public class CompanionView extends View {
         fullView = Settings.get(c, Settings.find("battle_full")) != 0;   // Settings > Screens > Always the full view
     }
     private boolean fullView, inBattle;
+    boolean guideOn = true;     // the book (Settings > Second screen > Guide button)
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
     @Override protected void onDetachedFromWindow() { handler.removeCallbacks(poll); super.onDetachedFromWindow(); }
@@ -399,7 +401,7 @@ public class CompanionView extends View {
             if (hideAtLeft) hl = hb.right; else hr = hb.left - 6 * u;
         }
         float right = hr - 24 * u;
-        {   // the book: Pixel Guide on this screen (or the player's own guide page, when set)
+        if (guideOn) {   // the book: Pixel Guide on this screen (or the player's own guide page, when set)
             RectF book = new RectF(right - 64 * u, head.top + 20 * u, right, rowB - 20 * u);
             boolean hot = pressed != null && pressed.kind == H_BOOK;
             if (hot) {
@@ -864,7 +866,7 @@ public class CompanionView extends View {
         JSONObject me = who >= 0 && !bm.optString("g").isEmpty() ? member(who, -1) : null;
         JSONArray party = state.optJSONArray("party");
         float x = r.left + 18 * u, rr = r.right;
-        if (compact) {   // the guide's book at the strip's right: one tap in battle
+        if (compact && guideOn) {   // the guide's book at the strip's right: one tap in battle
             float bh = r.height() - 48 * u, bw = bh * 0.9f;
             RectF book = new RectF(r.right - 30 * u - bw, r.centerY() - bh / 2, r.right - 30 * u, r.centerY() + bh / 2);
             boolean hot = pressed != null && pressed.kind == H_BOOK;
@@ -1728,7 +1730,15 @@ public class CompanionView extends View {
             label(c, on ? "ON" : "OFF", lx + lw + 14 * u, r.centerY() + 9 * u, 22 * u, on ? GOLD : TEXT, Paint.Align.LEFT);
             hits.add(new Hit(r, H_CMD, cmds[i]));
         }
-        y += ((nb + bcols - 1) / bcols) * (bh + 12 * u) + 4 * u;
+        y += ((nb + bcols - 1) / bcols) * (bh + 12 * u);
+        {   // leaving the game by touch (GitHub #123): asks first, as Select + Start does
+            RectF r = new RectF(in.left, y, in.right, y + bh);
+            button(c, r, false, pressed != null && pressed.kind == H_CMD && pressed.arg == CMD_LEAVE, u);
+            text.setTypeface(sansBold);
+            label(c, "Leave the game", r.centerX(), r.centerY() + 10 * u, 27 * u, TEXT, Paint.Align.CENTER);
+            hits.add(new Hit(r, H_CMD, CMD_LEAVE));
+            y = r.bottom + 16 * u;
+        }
 
         // the counters
         JSONObject k = state.optJSONObject("counters");
@@ -1786,6 +1796,7 @@ public class CompanionView extends View {
             bmpPaint.setAlpha(255);
             if (world && state.has("wx")) hits.add(new Hit(new RectF(in), H_WMAP, 0));
             if (world) {
+                drawPlaces(c, dst, in, close, u);
                 if (state.has("chx")) marker(c, dst, state.optDouble("chx"), state.optDouble("chy"), 0xFFF3D27A, "C", u);
                 if (state.has("asx")) marker(c, dst, state.optDouble("asx"), state.optDouble("asy"), 0xFFC8D4F0, "A", u);
                 if (state.has("wx")) {
@@ -1848,6 +1859,59 @@ public class CompanionView extends View {
             text.setTypeface(sansBold);
             String l = loc.isEmpty() ? " " : loc;
             label(c, l, in.centerX(), in.centerY() + 16 * u, fit(l, in.width() - 40 * u, 44 * u), TEXT, Paint.Align.CENTER);
+        }
+    }
+
+    /** The towns and other places (WorldPlaces): marks, the names of those the game has shown where they fit (close up; whole world: towns),
+     *  and the place the story leads to: a yellow arrowhead over it, or at the panel's edge pointing there. */
+    private void drawPlaces(Canvas c, RectF dst, RectF in, boolean close, float u) {
+        List<WorldPlaces.Place> ps = WorldPlaces.of(state), seen = new ArrayList<>();
+        if (ps.isEmpty()) return;
+        float r = (close ? 9 : 6) * u, size = (close ? 22 : 18) * u;
+        for (WorldPlaces.Place p : ps) {
+            p.sx = dst.left + p.fx * dst.width(); p.sy = dst.top + p.fy * dst.height();
+            if (in.contains(p.sx, p.sy)) seen.add(p);
+        }
+        fill.setShader(null);
+        for (WorldPlaces.Place p : seen) {
+            int col = p.kind == WorldPlaces.TOWN ? 0xFFD8503A : p.kind == WorldPlaces.PLACE ? 0xFFF4E4B8 : 0xFF7AB060;
+            float q = p.kind == WorldPlaces.TOWN ? r : p.kind == WorldPlaces.PLACE ? r * 0.8f : r * 0.6f;
+            fill.setColor(alpha(0xFF201810, p.found ? 1 : 0.5f)); c.drawCircle(p.sx, p.sy, q + 2.5f * u, fill);
+            fill.setColor(alpha(col, p.found ? 1 : 0.45f)); c.drawCircle(p.sx, p.sy, q, fill);
+        }
+        float[] widths = new float[seen.size()];
+        text.setTypeface(sansBold);
+        text.setTextSize(size);
+        for (int i = 0; i < seen.size(); i++) {
+            WorldPlaces.Place p = seen.get(i);
+            widths[i] = p.found && !p.name.isEmpty() && (close || p.kind == WorldPlaces.TOWN) ? text.measureText(p.name) : 0;
+        }
+        List<RectF> busy = new ArrayList<>();
+        busy.add(new RectF(in.right - 240 * u, in.top, in.right, in.top + 50 * u));          // the zoom hint
+        busy.add(new RectF(in.left, in.bottom - 60 * u, in.left + 420 * u, in.bottom));       // the legend
+        float[][] at = WorldPlaces.names(seen, widths, size, r + 3 * u, in, busy);
+        for (int i = 0; i < seen.size(); i++) if (at[i] != null) {
+            Paint.Align al = at[i][2] == 0 ? Paint.Align.LEFT : at[i][2] == 1 ? Paint.Align.RIGHT : Paint.Align.CENTER;
+            float w = widths[i], lx = al == Paint.Align.LEFT ? at[i][0] : al == Paint.Align.RIGHT ? at[i][0] - w : at[i][0] - w / 2;
+            fill.setColor(0xB00A1230); c.drawRoundRect(lx - 5 * u, at[i][1] - size * 0.9f, lx + w + 5 * u, at[i][1] + size * 0.3f, 5 * u, 5 * u, fill);
+            label(c, seen.get(i).name, at[i][0], at[i][1], size, TEXT, al);
+        }
+        int next = WorldPlaces.next(state.optInt("sc"));
+        for (WorldPlaces.Place p : ps) {
+            if (p.index != next) continue;
+            float bob = (float) Math.sin(SystemClock.uptimeMillis() / 220.0) * 4 * u, m = 30 * u;
+            float ex = Math.max(in.left + m, Math.min(in.right - m, p.sx)), ey = Math.max(in.top + m, Math.min(in.bottom - m, p.sy));
+            Path a = new Path();
+            if (ex == p.sx && ey == p.sy) { a.moveTo(p.sx, p.sy - r - 4 * u + bob); a.lineTo(p.sx - 11 * u, p.sy - r - 22 * u + bob); a.lineTo(p.sx + 11 * u, p.sy - r - 22 * u + bob); }
+            else {
+                double an = Math.atan2(p.sy - ey, p.sx - ex);
+                float tx = ex + (float) Math.cos(an) * (14 * u + bob), ty = ey + (float) Math.sin(an) * (14 * u + bob);
+                a.moveTo(tx, ty); a.lineTo(tx - (float) Math.cos(an - 0.5) * 24 * u, ty - (float) Math.sin(an - 0.5) * 24 * u); a.lineTo(tx - (float) Math.cos(an + 0.5) * 24 * u, ty - (float) Math.sin(an + 0.5) * 24 * u);
+            }
+            a.close();
+            fill.setColor(0xFFFFE85A); c.drawPath(a, fill);
+            line.setColor(0xFF281C00); line.setStrokeWidth(2 * u); c.drawPath(a, line);
+            postInvalidateDelayed(40);
         }
     }
 
@@ -2088,6 +2152,12 @@ public class CompanionView extends View {
                 fill.setColor(alpha(GOLD, 0.15f + 0.2f * ph)); c.drawCircle(X, Y, (11 + 5 * ph) * u, fill);
                 fill.setColor(GOLD); c.drawCircle(X, Y, 7 * u, fill);
                 line.setColor(0xFF201810); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 7 * u, line);
+            } else if (kind == 13) {  // where the story goes on: a yellow marker that bobs (as FF7Recomp's)
+                float Yb = Y - (12 + 5 * (float) Math.sin(T * 5)) * u;
+                Path mk = new Path();
+                mk.moveTo(X - 17 * u, Yb - 24 * u); mk.lineTo(X + 17 * u, Yb - 24 * u); mk.lineTo(X, Yb); mk.close();
+                fill.setColor(0xFFFFE85A); c.drawPath(mk, fill);
+                line.setColor(0xFF141428); line.setStrokeWidth(3 * u); c.drawPath(mk, line);
             } else if (kind == 9) {
                 fill.setColor(0xE6E8EEFF); c.drawCircle(X, Y, 5 * u, fill);
                 line.setColor(0xFF1A2038); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 5 * u, line);
@@ -2544,6 +2614,7 @@ public class CompanionView extends View {
         int cmd = h.arg;
         switch (cmd) {
             case CMD_MENU: GameActivity.tapFromPanel(GameActivity.Y); return;
+            case CMD_LEAVE: GameActivity.leaveFromPanel(); return;
             case CMD_SAVE: openSlotPick(CMD_SAVE); return;
             case CMD_LOAD: openSlotPick(CMD_LOAD); return;
             case CMD_SPEED: note(nextSpeedNote()); break;

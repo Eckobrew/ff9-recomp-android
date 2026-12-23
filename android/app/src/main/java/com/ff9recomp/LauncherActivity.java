@@ -19,8 +19,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -146,7 +144,7 @@ public class LauncherActivity extends Activity {
         menu.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         menu.setPadding(dp(8), dp(6), dp(8), dp(6));
         // 2026-12-19 redesign (the user; as FF8Recomp 0.4.28): seven entries, what were entries of their
-        // own are tabs (L1 / R1); Quit is on Help
+        // own are tabs (L1 / R1). Quit was on Help from 1.0.56 to 1.0.64 (GitHub #123: back in the menu)
         playButton = menuItem("Play", "home");
         playButton.setTextSize(19);
         playButton.setTypeface(Typeface.DEFAULT_BOLD);
@@ -157,6 +155,12 @@ public class LauncherActivity extends Activity {
         menu.addView(menuItem("Controls", "controls"));
         menu.addView(menuItem("Game", "game"));
         menu.addView(menuItem("Help", "report"));
+        Button quitB = menuItem("Quit", null);
+        quitB.setTextSize(smallScreen ? 13 : 16);
+        quitB.getLayoutParams().height = dp(smallScreen ? 26 : 30);
+        quitB.setOnClickListener(v -> quit());
+        helpOf.put(quitB, "Closes FF9Recomp (it asks first if the game is still running).");
+        menu.addView(quitB);
         for (String[] h : MENU_HELP) { Button mb = nav.get(h[0]); if (mb != null) helpOf.put(mb, h[1]); }
         LinearLayout bar = side;   // portrait: the menu and Settings' window side by side in a row that scrolls
         if (portraitLayout) { bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL); }
@@ -882,7 +886,7 @@ public class LauncherActivity extends Activity {
         { "settings", "Seven groups; each shows what it is set to. Or find a setting by name." },
         { "controls", "Every button shortcut in one place, the controller's buttons and the on-screen pad." },
         { "game", "Your copy of FINAL FANTASY IX, the app's update, and achievements." },
-        { "report", "Report a problem, or quit FF9Recomp." } };
+        { "report", "Report a problem: makes a zip with the logs for the developer." } };
 
     /** Settings' groups: title, what HELP says, then its rows: Settings.OPTIONS keys, or "@" rows built here. */
     private static final String[][] SETTING_GROUPS = {
@@ -894,7 +898,7 @@ public class LauncherActivity extends Activity {
             "boosters", "bplus_revive", "turbo_dialog", "battle_camera", "rumble", "@memoria", "@memoria_ini" },
         { "Second screen", "The lower screen of a two-screen device, or the space beside or below the game on one screen.",
             "bottom_screen", "second_style", "@layout", "ds_view_below", "panel_button", "bottom_buttons", "battle_ui", "battle_full",
-            "panel_dim", "missables", "swap_screens", "@guide" },
+            "panel_dim", "missables", "swap_screens", "guide_button", "@guide" },
         { "Sound and text", "Language, volumes, voices and the launcher's sounds.",
             "@language", "music_volume", "sound_volume", "voice_boost", "menu_sounds" },
         { "Start and updates", "What happens when you open FF9Recomp, the launcher's rotation, and updates.",
@@ -2052,7 +2056,7 @@ public class LauncherActivity extends Activity {
         List<String> on = ModCatalog.enabled(this);
         List<String> folders = ModCatalog.installedFolders(this);
         col.addView(note("Memoria loads the mods that are on, top first: when two change the same thing, the higher one wins. "
-                + "▲▼ change the order. Get mods finds more."));
+                + "▲▼ change the order. Get mods finds more. A mod with a newer version has an Update button."));
         ViewGroup actions = buttons();
         actions.addView(button("Get mods...", v -> show("catalog")));
         if (!folders.isEmpty()) {
@@ -2061,6 +2065,11 @@ public class LauncherActivity extends Activity {
         }
         List<ModCatalog.Mod> ups = ModCatalog.updates(this);
         if (!ups.isEmpty()) actions.addView(button("Update all (" + ups.size() + ")", v -> queueMods(ups)));
+        if (!folders.isEmpty()) {
+            Button check = button("Check for updates", v -> refreshCatalog(true));
+            check.setTag("focus:checkmods");
+            actions.addView(check);
+        }
         col.addView(actions);
         if (folders.isEmpty()) col.addView(text("No mods installed yet. Get mods lists Memoria's catalog.", 16, DIM));
         // the ones that are on, in load order, then the ones that are off
@@ -2085,7 +2094,7 @@ public class LauncherActivity extends Activity {
         String name = shown.name;
         String have = m == null ? "" : ModCatalog.installedVersion(this, m);
         boolean update = m != null && ModCatalog.updatable(this, m);
-        String ver = m == null ? "added by hand" : have.isEmpty() ? "" : "v" + have;
+        String ver = m == null ? "added by hand" : have.isEmpty() ? (m.version.isEmpty() ? "" : "version not known") : "v" + have;
         if (update) ver += (ver.isEmpty() ? "" : ", ") + "update " + m.version;
         int opts = ModCatalog.choiceCount(this, folder);
         if (opts > 0) ver += (ver.isEmpty() ? "" : ", ") + opts + " options under Info";
@@ -2474,6 +2483,10 @@ public class LauncherActivity extends Activity {
                 refresh();
             }));
             if (ModCatalog.updatable(this, m)) actions.addView(button("Update to " + m.version, v -> queueMods(java.util.Collections.singletonList(m))));
+            // nothing says which version it is, so no update can be offered by itself (GitHub issue 122)
+            else if (iv.isEmpty() && !m.version.isEmpty() && !m.url.isEmpty()) actions.addView(button("Download " + m.version, v ->
+                    ask("Download " + m.name + " " + m.version + "?", "The version you have isn't known. The download replaces the mod's folder (" + m.folder + ").", "Download",
+                            () -> queueMods(java.util.Collections.singletonList(m)))));
             actions.addView(button("Remove", v -> confirmRemove(m.folder, m)));
         }
         if (!m.website.isEmpty()) actions.addView(button("Mod's web page", v -> {
@@ -3146,7 +3159,10 @@ public class LauncherActivity extends Activity {
                 if (page.equals("catalog") || page.equals("mods")) refresh();
                 updateStatus();
                 if (mm != null && loud) message("Mod catalog", mm);
-                else if (loud) status.setText("The catalog is up to date: " + ModCatalog.mods(this).size() + " mods.");
+                else if (loud && page.equals("mods")) {
+                    int n = ModCatalog.updates(this).size();
+                    status.setText(n == 0 ? "No mod updates found." : n == 1 ? "1 mod has an update." : n + " mods have updates.");
+                } else if (loud) status.setText("The catalog is up to date: " + ModCatalog.mods(this).size() + " mods.");
             });
         }, "catalog").start();
     }
@@ -4332,14 +4348,6 @@ public class LauncherActivity extends Activity {
         } else {
             col.addView(note("Then send the zip to the developer however you talk to them (Share... opens the apps that can send it)."));
         }
-        TextView qh = heading("Quit");
-        qh.setPadding(0, dp(18), 0, dp(4));
-        col.addView(qh);
-        ViewGroup qr = buttons();
-        Button quitB = button("Quit FF9Recomp", v -> quit());     // in the menu until 1.0.55
-        helpOf.put(quitB, "Closes FF9Recomp (it asks first if the game is still running).");
-        qr.addView(quitB);
-        col.addView(qr);
         return col;
     }
 
@@ -4634,11 +4642,7 @@ public class LauncherActivity extends Activity {
     // ------------------------------------------------------------------ look
 
     private void hideSystemBars() {
-        WindowInsetsController c = getWindow().getInsetsController();
-        if (c != null) {
-            c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        }
+        Compat.hideBars(getWindow(), false);
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
