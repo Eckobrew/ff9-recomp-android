@@ -38,6 +38,7 @@ public class JobService extends Service {
     static final String MODS = "mods_move";
     /** adb tests only (TestControl): Memoria's download, the Steam download's first step, without Steam. */
     static final String TEST_MEMORIA = "test_memoria";
+    static final String BUNDLED = "bundled";
     static final String MEMORIA = "memoria";        // Install Memoria into an imported copy without it
     static final String ACTION_PAUSE = "com.ff9recomp.job.PAUSE", ACTION_CONTINUE = "com.ff9recomp.job.CONTINUE";
     /** job_ran: the pending job has run before (a continued import skips the files copied whole; a new one copies all). */
@@ -73,6 +74,7 @@ public class JobService extends Service {
     static String title(String kind) {
         if (kind == null) return "";
         switch (kind) {
+            case BUNDLED: return "Preparing bundled FINAL FANTASY IX";
             case STEAM: return "Downloading FINAL FANTASY IX from Steam";
             case IMPORT: return "Importing FINAL FANTASY IX";
             case TEST_MEMORIA: return "Downloading Memoria (test)";
@@ -180,7 +182,7 @@ public class JobService extends Service {
             } catch (Throwable e) {
                 Log.e(TAG, kind, e);
                 msg = "Stopped: " + (e.getMessage() != null ? e.getMessage() : e.toString()) + ".";
-                finished = !(kind.equals(STEAM) || kind.equals(IMPORT));    // those carry on where they stopped
+                finished = !(kind.equals(STEAM) || kind.equals(IMPORT) || kind.equals(BUNDLED));    // those carry on where they stopped
                 if (!finished) msg += " Continue goes on where it stopped.";
             }
             ticker.interrupt();
@@ -217,6 +219,10 @@ public class JobService extends Service {
     private String run(String kind, String arg, boolean ranBefore) throws Exception {
         GameInstall gi = new GameInstall(this);
         switch (kind) {
+            case BUNDLED:
+                try { BundledGame.install(gi, w -> status = w, pause); }
+                catch (java.io.InterruptedIOException e) { if (pause.get()) throw new Paused(); throw e; }
+                return "Bundled FINAL FANTASY IX is ready. Press Play.";
             case STEAM: {
                 if (!new SteamLink(this).signedIn()) return "Sign in to Steam first (Achievements), then download again.";
                 String err = new SteamFiles(new SteamLink(this)).downloadGame(gi, arg != null ? new File(arg) : gi.game, w -> status = w, pause);

@@ -150,7 +150,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (android.os.Build.VERSION.SDK_INT >= 33)
             registerReceiver(testPad, padFilter, android.Manifest.permission.DUMP, null, RECEIVER_EXPORTED);
         else
-            registerReceiver(testPad, padFilter, android.Manifest.permission.DUMP, null);
+            registerLegacyTestPadReceiver(padFilter);
+    }
+
+    // Called only below API 33. The modern branch supplies the export flag;
+    // the legacy call retains the shell-only DUMP permission.
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void registerLegacyTestPadReceiver(android.content.IntentFilter filter) {
+        registerReceiver(testPad, filter, android.Manifest.permission.DUMP, null);
     }
 
     // ---- Portrait (GitHub issues 2 and 8; FF7Recomp's layout). The window held upright: the game

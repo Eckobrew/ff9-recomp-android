@@ -240,6 +240,13 @@ public class LauncherActivity extends Activity {
         if (modsProblem != null) content.post(() -> message("Your mods folder can't be used",
                 modsProblem + ". Until that is fixed your mods are missing and the game starts without them. "
                 + "Settings > Storage > Mods folder asks for the access again, or moves the mods back."));
+        if (!JobService.busy() && JobService.pending(this) == null && customProblem == null
+                && !Storage.sdMissing(this) && BundledGame.shouldInstall(install)) {
+            if (JobService.start(this, JobService.BUNDLED, null)) {
+                show("game");
+                status.setText("Preparing the game data included in this APK...");
+            }
+        }
         (ready() ? playButton : nav.get(page)).requestFocus();
         handleTestIntent(getIntent());
         if (!handleShortcut(getIntent()) && b == null && !quickLaunched && Settings.get(this, Settings.find("quick_launch")) != 0
@@ -3978,7 +3985,7 @@ public class LauncherActivity extends Activity {
             Button c = button("Continue", v -> continueJob());
             c.setTag("focus:job");
             b.addView(c);
-            String what = pend.equals(JobService.STEAM) ? "download" : pend.equals(JobService.IMPORT) ? "import" : "move";
+            String what = pend.equals(JobService.BUNDLED) ? "game setup" : pend.equals(JobService.STEAM) ? "download" : pend.equals(JobService.IMPORT) ? "import" : "move";
             b.addView(button("Discard", v -> ask("Discard the " + what,
                     what.equals("move") ? "The copy made so far is removed; your files stay where they are."
                             : "What it already copied stays on the device, and starting it again skips those files.",

@@ -8,10 +8,14 @@ Mod, running natively on ARM64 Android without Unity. The game's own .NET assemb
 includes a mod launcher for Memoria's catalog. Built for the AYN Thor (dual screen), and meant to
 run on other Android handhelds and phones.
 
-> **This repository and the APK contain no game code or data.** You need your own copy of FINAL
+> **The upstream repository and upstream APK contain no game code or data.** You need your own copy of FINAL
 > FANTASY IX for PC. The app imports **your** game files on your device (or downloads them from
 > your Steam account); nothing from the game is ever published here.
 > Not affiliated with or endorsed by Square Enix. FINAL FANTASY is a trademark of Square Enix.
+
+The local personal package bundles the verified base game and Memoria and prepares its
+files automatically on first launch. See [the personal Android build guide](docs/PERSONAL-ANDROID.md).
+This package does not include Moguri.
 
 ![FF9Recomp on the AYN Thor: Alexandria's steeple with Moguri Mod at 60 FPS on the top screen; the party, location, playtime, items and a touch deck on the bottom screen](docs/images/dual-screen-field.jpg)
 

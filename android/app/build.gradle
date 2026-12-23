@@ -1,19 +1,19 @@
 plugins { id 'com.android.application' }
 
-// The APK carries no game code or data: the host (libff9.so), .NET 8's Mono runtime and class
-// libraries, FF9Engine.dll, SoLoud and FFmpeg. The game (with Memoria, and Moguri if installed)
-// is imported on the device from the player's own copy. tools/build_apk.sh stages
-// build/apk/{jni,assets} before Gradle runs.
+// The personal build stages the runtime under build/apk and its verified game archive
+// under out/bundled-assets. The foreground setup job installs bundled data into an
+// empty game folder while existing imported games keep their files and configuration.
 android {
     namespace 'com.ff9recomp'
     compileSdk 35
     ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'com.ff9recomp'
+        applicationId project.hasProperty('bundleTest') ? 'com.ff9recomp.bundledtest' : 'com.ff9recomp'
+        manifestPlaceholders = [appLabel: project.hasProperty('bundleTest') ? 'FFIX Bundled Test' : 'FF9Recomp']
         minSdk 30
         targetSdk 35
-        versionCode 124
-        versionName '1.0.60'
+        versionCode 125
+        versionName '1.0.60-bundled'
         ndk { abiFilters 'arm64-v8a' }
     }
     // Release signing: the key stays off the repository (~/.ff9recomp/keystore.properties, or
@@ -23,7 +23,17 @@ android {
             ? "${home}/.ff9recomp/keystore.properties" : "${home}/.ff7recomp/keystore.properties"))
     def ks = new Properties()
     if (ksFile.isFile()) ksFile.withInputStream { ks.load(it) }
+    def bundleKey = file(System.getenv('FF9_BUNDLED_KEYSTORE') ?: "${home}/.android/debug.keystore")
     signingConfigs {
+        if (bundleKey.isFile()) {
+            bundledLocal {
+                storeFile bundleKey
+                storePassword System.getenv('FF9_BUNDLED_STORE_PASSWORD') ?: 'android'
+                keyAlias System.getenv('FF9_BUNDLED_KEY_ALIAS') ?: 'androiddebugkey'
+                keyPassword System.getenv('FF9_BUNDLED_KEY_PASSWORD') ?: 'android'
+                enableV4Signing false
+            }
+        }
         if (ks['storeFile']) {
             release {
                 storeFile file(ks['storeFile'])
@@ -37,14 +47,15 @@ android {
         release {
             minifyEnabled false
             if (ks['storeFile']) signingConfig signingConfigs.release
+            else if (bundleKey.isFile()) signingConfig signingConfigs.bundledLocal
         }
     }
     sourceSets { main {
-        assets.srcDirs += ["${rootDir}/../build/apk/assets"]
+        assets.srcDirs += ["${rootDir}/../build/apk/assets", "${rootDir}/../out/bundled-assets"]
         jniLibs.srcDirs += ["${rootDir}/../build/apk/jni"]
     } }
     packaging { jniLibs { useLegacyPackaging true } }
-    androidResources { noCompress += ['zip'] }
+    androidResources { noCompress += ['zip', 'zst'] }
 }
 
 dependencies {
