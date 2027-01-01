@@ -41,4 +41,4 @@ jobs:
           javac -d "$OUT" \
             android/app/src/main/java/com/ff9recomp/BundleFiles.java \
             tools/tests/BundleFilesTest.java
-          java -cp "$OUT" com.ff9recomp.BundleFilesTest
+          java -cp "$OUT" com.ff9recomp.BundleFilesTest "$OUT/tmp"
